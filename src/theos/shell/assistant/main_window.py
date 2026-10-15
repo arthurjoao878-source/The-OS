@@ -400,6 +400,16 @@ class MainWindow(QMainWindow):
         self.task_timeline_find_previous_shortcut.setContext(
             Qt.ShortcutContext.WidgetShortcut
         )
+        self.task_timeline_find_case_sensitive = QCheckBox("Aa exata")
+        self.task_timeline_find_case_sensitive.setObjectName(
+            "lyra_task_timeline_find_case_sensitive"
+        )
+        self.task_timeline_find_case_sensitive.setAccessibleName(
+            "Diferenciar maiúsculas e minúsculas na busca da timeline"
+        )
+        self.task_timeline_find_case_sensitive.setToolTip(
+            "Restringe a busca local à mesma capitalização, sem modificar eventos."
+        )
         self.task_timeline_find_count = QLabel("Ocorrências: 0")
         self.task_timeline_find_count.setObjectName(
             "lyra_task_timeline_find_count"
@@ -843,6 +853,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(timeline_page_controls)
         timeline_find_controls = QHBoxLayout()
         timeline_find_controls.addWidget(self.task_timeline_find_query, 1)
+        timeline_find_controls.addWidget(self.task_timeline_find_case_sensitive)
         timeline_find_controls.addWidget(self.task_timeline_find_next)
         timeline_find_controls.addWidget(self.task_timeline_find_previous)
         timeline_find_controls.addWidget(self.task_timeline_find_clear)
@@ -895,6 +906,12 @@ class MainWindow(QMainWindow):
         )
         self.task_timeline_find_escape_shortcut.activated.connect(
             self._clear_visible_task_timeline_find
+        )
+        self.task_timeline_find_case_sensitive.toggled.connect(
+            self._refresh_visible_task_timeline_find_count
+        )
+        self.task_timeline_find_case_sensitive.toggled.connect(
+            self._refresh_visible_task_timeline_find_position
         )
         self.task_timeline_find_query.textChanged.connect(
             self._refresh_visible_task_timeline_find_count
@@ -1107,6 +1124,17 @@ class MainWindow(QMainWindow):
         scrollbar.setValue(target)
         self._refresh_task_timeline_scroll_position()
 
+    def _visible_task_timeline_find_flags(self, *, backwards: bool = False):
+        """Match the current window's optional local case sensitivity."""
+        flags = (
+            QTextDocument.FindFlag.FindCaseSensitively
+            if self.task_timeline_find_case_sensitive.isChecked()
+            else QTextDocument.FindFlag(0)
+        )
+        if backwards:
+            flags |= QTextDocument.FindFlag.FindBackward
+        return flags
+
     def _find_next_visible_task_timeline_match(self) -> None:
         """Find within the currently rendered read-only task events only."""
         if (
@@ -1119,9 +1147,10 @@ class MainWindow(QMainWindow):
         if not query or len(query) > 96:
             return
         view = self.task_timeline_view
-        cursor = view.document().find(query, view.textCursor())
+        flags = self._visible_task_timeline_find_flags()
+        cursor = view.document().find(query, view.textCursor(), flags)
         if cursor.isNull():
-            cursor = view.document().find(query)
+            cursor = view.document().find(query, 0, flags)
         if cursor.isNull():
             return
         if view.isHidden():
@@ -1148,7 +1177,7 @@ class MainWindow(QMainWindow):
             return
         view = self.task_timeline_view
         document = view.document()
-        backwards = QTextDocument.FindFlag.FindBackward
+        backwards = self._visible_task_timeline_find_flags(backwards=True)
         cursor = document.find(query, view.textCursor(), backwards)
         if cursor.isNull():
             last = QTextCursor(document)
@@ -1187,11 +1216,12 @@ class MainWindow(QMainWindow):
             self.task_timeline_find_feedback.setText("Busca: inativa")
             return
         document = self.task_timeline_view.document()
-        cursor = document.find(query)
+        flags = self._visible_task_timeline_find_flags()
+        cursor = document.find(query, 0, flags)
         matches = 0
         while matches < 256 and not cursor.isNull():
             matches += 1
-            cursor = document.find(query, cursor)
+            cursor = document.find(query, cursor, flags)
         overflow = "+" if matches == 256 and not cursor.isNull() else ""
         self.task_timeline_find_count.setText(
             f"Ocorrências: {matches}{overflow}"
@@ -1208,12 +1238,17 @@ class MainWindow(QMainWindow):
         label = self.task_timeline_find_position
         if (
             not query or len(query) > 96 or not current.hasSelection()
-            or current.selectedText().casefold() != query.casefold()
+            or (
+                current.selectedText() != query
+                if self.task_timeline_find_case_sensitive.isChecked()
+                else current.selectedText().casefold() != query.casefold()
+            )
         ):
             label.setText("Atual: 0")
             return
         document = view.document()
-        candidate = document.find(query)
+        flags = self._visible_task_timeline_find_flags()
+        candidate = document.find(query, 0, flags)
         ordinal = 0
         while ordinal < 257 and not candidate.isNull():
             ordinal += 1
@@ -1223,7 +1258,7 @@ class MainWindow(QMainWindow):
             ):
                 label.setText(f"Atual: {ordinal if ordinal <= 256 else '256+'}")
                 return
-            candidate = document.find(query, candidate)
+            candidate = document.find(query, candidate, flags)
         label.setText("Atual: 256+" if not candidate.isNull() else "Atual: 0")
 
     def _refresh_task_timeline(self) -> None:
