@@ -2129,7 +2129,7 @@ separate, numbered stages. No remote push or tags in implementation.
 ## Governed Mode and Phoenix Executor Entrypoint
 
 Governed mode leaves every effect of The Hands to Phoenix. It is off by default
-and only the person can change it, in the window. While it is on, the single
+and a person turns it on in the window. While it is on, the single
 method `ActionRegistry.execute` refuses all 62 registered actions, including the
 read-only ones, with `PHOENIX_AUTHORITY_NOT_CONNECTED`. The window, the tool loop
 and the action sequence all reach that method. An absent setting means off, and a

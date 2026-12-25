@@ -76,5 +76,6 @@ processo com o mesmo nome e não tenta de novo.
 - A memória da LYRA e a conversa com o modelo não são ações do The Hands e
   continuam funcionando.
 - O digest não cobre o interpretador nem as bibliotecas que um programa carrega.
-- O Phoenix completo abrindo um programa de verdade por aqui ainda não foi
-  executado. É a parte 6 e pede autorização própria.
+- O Phoenix 0.40.0 completo já abriu por aqui o Bloco de Notas, a Calculadora e um
+  programa de teste, no Windows 10, com uma pessoa aprovando cada vez. Outros
+  programas e outras versões do Windows não foram testados.
