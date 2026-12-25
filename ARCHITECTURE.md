@@ -358,7 +358,9 @@ clear.
     a query-widget-only Shift+Enter shortcut for guarded reverse match navigation.
 83. M176: Bounded LYRA Visible Timeline Find Feedback Host v1,
     a local read-only status for inactive, unmatched or matched queries.
-84. Then continue user-facing LYRA capabilities, voice, and composed workflows as
+84. M177: Bounded LYRA Timeline Find Case Sensitivity Host v1,
+    a per-window optional checkbox for case-sensitive matching within visible events.
+85. Then continue user-facing LYRA capabilities, voice, and composed workflows as
     concrete needs justify them.
 
 The project must remain usable throughout the migration.
@@ -2103,3 +2105,41 @@ The control is per-window and accessible with a stable Qt object name.
 Exactly the assistant main window, this architecture note and a dedicated
 Qt regression file are modified. Real Qt dogfood and controlled remote
 publication remain independent subsequent stages. No Phoenix authority change.
+
+
+## M177 - Bounded LYRA Timeline Find Case Sensitivity Host v1
+
+M177 adds a local, unchecked-by-default case sensitivity checkbox to the
+currently rendered task timeline search. When enabled, the same bounded Qt
+`QTextDocument.find` paths match only the query's exact capitalization for
+next, previous, count, read-only feedback and current selection ordinal.
+When unchecked, existing case-insensitive semantics are preserved.
+
+Toggling recomputes only read-only feedback and match position; it does not
+navigate automatically, change the current selection, scroll the viewport,
+change search text or filters, or mutate timeline events, transcript, draft,
+persistent memory, workers, provider or Phoenix authority. It is window-local,
+non-persistent, and no external task or AI execution is allowed.
+
+Only the assistant main window, this architecture file and a dedicated Qt
+regression test are changed. Real Qt dogfood and remote publication are
+separate, numbered stages. No remote push or tags in implementation.
+
+
+## Governed Mode and Phoenix Executor Entrypoint
+
+Governed mode leaves every effect of The Hands to Phoenix. It is off by default
+and a person turns it on in the window. While it is on, the single
+method `ActionRegistry.execute` refuses all 62 registered actions, including the
+read-only ones, with `PHOENIX_AUTHORITY_NOT_CONNECTED`. The window, the tool loop
+and the action sequence all reach that method. An absent setting means off, and a
+setting that exists but cannot be read means on.
+
+`src/governed_executor.py` is a separate entrypoint that Phoenix starts. It loads
+only `theos.governed` and the standard library, accepts one signed, single-use,
+expiring order at a time, and creates one process from one exact file whose
+SHA-256 it checks while holding the file. It has no policy, no approval, no name
+registry, no `PATH` search and no check by process name.
+
+The legacy local confirmation is unchanged and is not Phoenix approval. See
+`docs/protocols/PHOENIX_GOVERNED_MODE.md` for the contract and its limits.

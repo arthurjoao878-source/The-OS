@@ -9,6 +9,11 @@ from theos.core.actions.contracts import (
     ActionRisk,
     ConfirmationPreview,
 )
+from theos.governed.mode import (
+    GOVERNED_REFUSAL_CODE,
+    GOVERNED_REFUSAL_MESSAGE,
+    governed_mode,
+)
 
 ActionHandler = Callable[[ActionRequest], ActionResult]
 RiskResolver = Callable[[ActionRequest], ActionRisk]
@@ -23,6 +28,8 @@ class _ActionRegistration:
 
 
 class ActionRegistry:
+    """The only way to a handler, and so the one place where governed mode is enforced."""
+
     def __init__(self) -> None:
         self._registrations: dict[str, _ActionRegistration] = {}
 
@@ -59,6 +66,9 @@ class ActionRegistry:
         registration = self._registrations.get(request.action)
         if registration is None:
             raise KeyError(f"Action not registered: {request.action}")
+        if governed_mode().is_on:
+            # The resolver may look at the disk or the network. Without it, assume the worst.
+            return ActionRisk.PRIVILEGED
         risk = registration.risk_resolver(request)
         if not isinstance(risk, ActionRisk):
             raise TypeError("risk resolver must return ActionRisk")
@@ -71,6 +81,9 @@ class ActionRegistry:
         registration = self._registrations.get(request.action)
         if registration is None:
             raise KeyError(f"Action not registered: {request.action}")
+        if governed_mode().is_on:
+            # Nobody is asked to confirm what will not be done.
+            return ConfirmationPreview(allowed=False, text=GOVERNED_REFUSAL_MESSAGE)
         if registration.preview_resolver is None:
             return None
         preview = registration.preview_resolver(request)
@@ -79,6 +92,15 @@ class ActionRegistry:
         return preview
 
     def execute(self, request: ActionRequest) -> ActionResult:
+        if governed_mode().is_on:
+            return ActionResult(
+                request_id=request.request_id,
+                success=False,
+                message=GOVERNED_REFUSAL_MESSAGE,
+                error_code=GOVERNED_REFUSAL_CODE,
+                effect_dispatched=False,
+                postcondition_verified=False,
+            )
         registration = self._registrations.get(request.action)
         if registration is None:
             return ActionResult(

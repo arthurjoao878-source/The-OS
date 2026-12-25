@@ -6,7 +6,7 @@ The Hands is the execution layer of the LYRA / PHOENIX ecosystem. Its purpose is
 
 **Python · C++17 · Win32 · CMake**
 
-> **Development status:** Experimental. Not a production-ready security boundary. Native service deployment and live PHOENIX authorization remain on hold.
+> **Development status:** Experimental. Not a production-ready security boundary. PHOENIX can order one kind of action, opening a listed program, and only in governed mode. Native service deployment remains on hold.
 
 ## One ecosystem, three distinct responsibilities
 
@@ -36,6 +36,14 @@ The target architecture separates these responsibilities. The legacy local appro
 
 The project is designed around allowlisted capabilities rather than unrestricted model-controlled shell execution.
 
+## Governed mode
+
+Governed mode leaves every registered action of The Hands to PHOENIX. It is off by default, and a person turns it on in the window. While it is on, The Hands refuses all 62 registered actions, including the read-only ones. It closes the doors of the product and is not a sandbox: the same Windows user can still turn it off or open programs by hand.
+
+[PHOENIX OS 0.40.0](https://github.com/arthurjoao878-source/Phoenix-OS/releases/tag/v0.40.0) can then start `src/governed_executor.py` and order it to open one program from a fixed list, after a person approves that launch. The executor checks the program file, opens only that program and reports what happened. It needs Windows, Python 3.14 and only the standard library.
+
+See the [governed mode guide](docs/protocols/PHOENIX_GOVERNED_MODE.md), in Portuguese, for the setup and the limits.
+
 ## Native execution roadmap
 
 The independent The Hands development line is working toward a native Windows mediator with a narrowly scoped service identity, fail-closed checks and independent observation.
@@ -48,7 +56,7 @@ The independent The Hands development line is working toward a native Windows me
 | Process correlation by handle | Implemented and compiled; live validation pending |
 | Deployment provenance checks | Limited negative-case validation completed |
 | Native storage isolation | Not yet proven |
-| Live PHOENIX authorization | Not connected |
+| Live PHOENIX authorization of the native mediator | Not connected |
 | Operational deployment | **HOLD** |
 
 These statuses describe the independent local development line. Its latest native checkpoint is not yet published to this repository's default branch. Compilation and experimental checks do not establish production security.

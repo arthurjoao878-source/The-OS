@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -21,6 +21,7 @@ from theos.core.actions.contracts import ActionRequest, ActionResult, ActionRisk
 from theos.core.actions.policy import requires_confirmation
 from theos.core.actions.registry import ActionRegistry
 from theos.core.tools import ToolCatalog, ToolDefinition
+from theos.governed.mode import GovernedMode, governed_mode, set_governed_mode
 from theos.integrations.ai import AIProvider
 from theos.lyra.context import ConversationTurn, SessionContext
 from theos.lyra.execution import (
@@ -53,6 +54,15 @@ from theos.shell.assistant.workflow_progress import (
     HostWorkflowProgressView,
     present_run_state,
 )
+
+_GOVERNED_MODE_LABELS = {
+    GovernedMode.OFF: "Modo governado: desligado",
+    GovernedMode.ON: "Modo governado: LIGADO · The Hands só age por ordem do Phoenix",
+    GovernedMode.UNREADABLE: (
+        "Modo governado: LIGADO · não consegui ler o ajuste, então nada é executado"
+    ),
+}
+_GOVERNED_MODE_REFRESH_MS = 2_000
 
 
 class WorkerSignals(QObject):
@@ -174,6 +184,14 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(root)
 
         header = QLabel("LYRA  ● ON")
+        self.governed_mode_toggle = QCheckBox("Modo governado")
+        self.governed_mode_toggle.setObjectName("theos_governed_mode_toggle")
+        self.governed_mode_toggle.setToolTip(
+            "Com o modo governado ligado, The Hands recusa toda ação que não veio do "
+            "Phoenix, também as que só leem."
+        )
+        self.governed_mode_status = QLabel()
+        self.governed_mode_status.setObjectName("theos_governed_mode_status")
         self.workflow_status = QLabel("Tarefa: ociosa")
         self.task_summary = QLabel(self._task_timeline.summary())
         self.task_summary.setObjectName("lyra_task_summary")
@@ -399,6 +417,16 @@ class MainWindow(QMainWindow):
         )
         self.task_timeline_find_previous_shortcut.setContext(
             Qt.ShortcutContext.WidgetShortcut
+        )
+        self.task_timeline_find_case_sensitive = QCheckBox("Aa exata")
+        self.task_timeline_find_case_sensitive.setObjectName(
+            "lyra_task_timeline_find_case_sensitive"
+        )
+        self.task_timeline_find_case_sensitive.setAccessibleName(
+            "Diferenciar maiúsculas e minúsculas na busca da timeline"
+        )
+        self.task_timeline_find_case_sensitive.setToolTip(
+            "Restringe a busca local à mesma capitalização, sem modificar eventos."
         )
         self.task_timeline_find_count = QLabel("Ocorrências: 0")
         self.task_timeline_find_count.setObjectName(
@@ -811,8 +839,10 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.cancel_task)
         controls.addWidget(self.session_reset)
         controls.addStretch(1)
+        controls.addWidget(self.governed_mode_toggle)
 
         layout.addWidget(header)
+        layout.addWidget(self.governed_mode_status)
         layout.addLayout(personality_controls)
         task_progress_controls = QHBoxLayout()
         task_progress_controls.addWidget(self.workflow_status, 1)
@@ -843,6 +873,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(timeline_page_controls)
         timeline_find_controls = QHBoxLayout()
         timeline_find_controls.addWidget(self.task_timeline_find_query, 1)
+        timeline_find_controls.addWidget(self.task_timeline_find_case_sensitive)
         timeline_find_controls.addWidget(self.task_timeline_find_next)
         timeline_find_controls.addWidget(self.task_timeline_find_previous)
         timeline_find_controls.addWidget(self.task_timeline_find_clear)
@@ -861,6 +892,13 @@ class MainWindow(QMainWindow):
         layout.addLayout(controls)
 
         self.setCentralWidget(root)
+
+        # `clicked` comes only from the person, never from a refresh of the box.
+        self.governed_mode_toggle.clicked.connect(self._on_governed_mode_clicked)
+        self._governed_mode_timer = QTimer(self)
+        self._governed_mode_timer.setInterval(_GOVERNED_MODE_REFRESH_MS)
+        self._governed_mode_timer.timeout.connect(self._refresh_governed_mode)
+        self._governed_mode_timer.start()
 
         self.send.clicked.connect(self._submit)
         self.input.returnPressed.connect(self._submit)
@@ -895,6 +933,12 @@ class MainWindow(QMainWindow):
         )
         self.task_timeline_find_escape_shortcut.activated.connect(
             self._clear_visible_task_timeline_find
+        )
+        self.task_timeline_find_case_sensitive.toggled.connect(
+            self._refresh_visible_task_timeline_find_count
+        )
+        self.task_timeline_find_case_sensitive.toggled.connect(
+            self._refresh_visible_task_timeline_find_position
         )
         self.task_timeline_find_query.textChanged.connect(
             self._refresh_visible_task_timeline_find_count
@@ -1045,9 +1089,24 @@ class MainWindow(QMainWindow):
         self.personality_reset.clicked.connect(self._reset_personality_controls)
 
         self._update_task_controls(None)
+        self._refresh_governed_mode()
         self._refresh_context_status()
         self._refresh_task_timeline_scroll_position()
         self._lyra("Pronta.")
+
+    def _refresh_governed_mode(self) -> None:
+        """Show the setting as it is now. Another window may have changed it."""
+
+        mode = governed_mode()
+        self.governed_mode_toggle.setChecked(mode.is_on)
+        self.governed_mode_status.setText(_GOVERNED_MODE_LABELS[mode])
+
+    def _on_governed_mode_clicked(self, wanted: bool) -> None:
+        try:
+            set_governed_mode(wanted)
+        except OSError:
+            self._lyra("Não consegui gravar o modo governado. Vale o que está escrito no alto.")
+        self._refresh_governed_mode()
 
     @staticmethod
     def _task_timeline_scroll_position_text(
@@ -1107,6 +1166,17 @@ class MainWindow(QMainWindow):
         scrollbar.setValue(target)
         self._refresh_task_timeline_scroll_position()
 
+    def _visible_task_timeline_find_flags(self, *, backwards: bool = False):
+        """Match the current window's optional local case sensitivity."""
+        flags = (
+            QTextDocument.FindFlag.FindCaseSensitively
+            if self.task_timeline_find_case_sensitive.isChecked()
+            else QTextDocument.FindFlag(0)
+        )
+        if backwards:
+            flags |= QTextDocument.FindFlag.FindBackward
+        return flags
+
     def _find_next_visible_task_timeline_match(self) -> None:
         """Find within the currently rendered read-only task events only."""
         if (
@@ -1119,9 +1189,10 @@ class MainWindow(QMainWindow):
         if not query or len(query) > 96:
             return
         view = self.task_timeline_view
-        cursor = view.document().find(query, view.textCursor())
+        flags = self._visible_task_timeline_find_flags()
+        cursor = view.document().find(query, view.textCursor(), flags)
         if cursor.isNull():
-            cursor = view.document().find(query)
+            cursor = view.document().find(query, 0, flags)
         if cursor.isNull():
             return
         if view.isHidden():
@@ -1148,7 +1219,7 @@ class MainWindow(QMainWindow):
             return
         view = self.task_timeline_view
         document = view.document()
-        backwards = QTextDocument.FindFlag.FindBackward
+        backwards = self._visible_task_timeline_find_flags(backwards=True)
         cursor = document.find(query, view.textCursor(), backwards)
         if cursor.isNull():
             last = QTextCursor(document)
@@ -1187,11 +1258,12 @@ class MainWindow(QMainWindow):
             self.task_timeline_find_feedback.setText("Busca: inativa")
             return
         document = self.task_timeline_view.document()
-        cursor = document.find(query)
+        flags = self._visible_task_timeline_find_flags()
+        cursor = document.find(query, 0, flags)
         matches = 0
         while matches < 256 and not cursor.isNull():
             matches += 1
-            cursor = document.find(query, cursor)
+            cursor = document.find(query, cursor, flags)
         overflow = "+" if matches == 256 and not cursor.isNull() else ""
         self.task_timeline_find_count.setText(
             f"Ocorrências: {matches}{overflow}"
@@ -1208,12 +1280,17 @@ class MainWindow(QMainWindow):
         label = self.task_timeline_find_position
         if (
             not query or len(query) > 96 or not current.hasSelection()
-            or current.selectedText().casefold() != query.casefold()
+            or (
+                current.selectedText() != query
+                if self.task_timeline_find_case_sensitive.isChecked()
+                else current.selectedText().casefold() != query.casefold()
+            )
         ):
             label.setText("Atual: 0")
             return
         document = view.document()
-        candidate = document.find(query)
+        flags = self._visible_task_timeline_find_flags()
+        candidate = document.find(query, 0, flags)
         ordinal = 0
         while ordinal < 257 and not candidate.isNull():
             ordinal += 1
@@ -1223,7 +1300,7 @@ class MainWindow(QMainWindow):
             ):
                 label.setText(f"Atual: {ordinal if ordinal <= 256 else '256+'}")
                 return
-            candidate = document.find(query, candidate)
+            candidate = document.find(query, candidate, flags)
         label.setText("Atual: 256+" if not candidate.isNull() else "Atual: 0")
 
     def _refresh_task_timeline(self) -> None:
