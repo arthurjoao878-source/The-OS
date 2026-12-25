@@ -2124,3 +2124,22 @@ non-persistent, and no external task or AI execution is allowed.
 Only the assistant main window, this architecture file and a dedicated Qt
 regression test are changed. Real Qt dogfood and remote publication are
 separate, numbered stages. No remote push or tags in implementation.
+
+
+## Governed Mode and Phoenix Executor Entrypoint
+
+Governed mode leaves every effect of The Hands to Phoenix. It is off by default
+and only the person can change it, in the window. While it is on, the single
+method `ActionRegistry.execute` refuses all 62 registered actions, including the
+read-only ones, with `PHOENIX_AUTHORITY_NOT_CONNECTED`. The window, the tool loop
+and the action sequence all reach that method. An absent setting means off, and a
+setting that exists but cannot be read means on.
+
+`src/governed_executor.py` is a separate entrypoint that Phoenix starts. It loads
+only `theos.governed` and the standard library, accepts one signed, single-use,
+expiring order at a time, and creates one process from one exact file whose
+SHA-256 it checks while holding the file. It has no policy, no approval, no name
+registry, no `PATH` search and no check by process name.
+
+The legacy local confirmation is unchanged and is not Phoenix approval. See
+`docs/protocols/PHOENIX_GOVERNED_MODE.md` for the contract and its limits.

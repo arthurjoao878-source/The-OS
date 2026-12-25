@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -21,6 +21,7 @@ from theos.core.actions.contracts import ActionRequest, ActionResult, ActionRisk
 from theos.core.actions.policy import requires_confirmation
 from theos.core.actions.registry import ActionRegistry
 from theos.core.tools import ToolCatalog, ToolDefinition
+from theos.governed.mode import GovernedMode, governed_mode, set_governed_mode
 from theos.integrations.ai import AIProvider
 from theos.lyra.context import ConversationTurn, SessionContext
 from theos.lyra.execution import (
@@ -53,6 +54,15 @@ from theos.shell.assistant.workflow_progress import (
     HostWorkflowProgressView,
     present_run_state,
 )
+
+_GOVERNED_MODE_LABELS = {
+    GovernedMode.OFF: "Modo governado: desligado",
+    GovernedMode.ON: "Modo governado: LIGADO · The Hands só age por ordem do Phoenix",
+    GovernedMode.UNREADABLE: (
+        "Modo governado: LIGADO · não consegui ler o ajuste, então nada é executado"
+    ),
+}
+_GOVERNED_MODE_REFRESH_MS = 2_000
 
 
 class WorkerSignals(QObject):
@@ -174,6 +184,14 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(root)
 
         header = QLabel("LYRA  ● ON")
+        self.governed_mode_toggle = QCheckBox("Modo governado")
+        self.governed_mode_toggle.setObjectName("theos_governed_mode_toggle")
+        self.governed_mode_toggle.setToolTip(
+            "Com o modo governado ligado, The Hands recusa toda ação que não veio do "
+            "Phoenix, também as que só leem."
+        )
+        self.governed_mode_status = QLabel()
+        self.governed_mode_status.setObjectName("theos_governed_mode_status")
         self.workflow_status = QLabel("Tarefa: ociosa")
         self.task_summary = QLabel(self._task_timeline.summary())
         self.task_summary.setObjectName("lyra_task_summary")
@@ -821,8 +839,10 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.cancel_task)
         controls.addWidget(self.session_reset)
         controls.addStretch(1)
+        controls.addWidget(self.governed_mode_toggle)
 
         layout.addWidget(header)
+        layout.addWidget(self.governed_mode_status)
         layout.addLayout(personality_controls)
         task_progress_controls = QHBoxLayout()
         task_progress_controls.addWidget(self.workflow_status, 1)
@@ -872,6 +892,13 @@ class MainWindow(QMainWindow):
         layout.addLayout(controls)
 
         self.setCentralWidget(root)
+
+        # `clicked` comes only from the person, never from a refresh of the box.
+        self.governed_mode_toggle.clicked.connect(self._on_governed_mode_clicked)
+        self._governed_mode_timer = QTimer(self)
+        self._governed_mode_timer.setInterval(_GOVERNED_MODE_REFRESH_MS)
+        self._governed_mode_timer.timeout.connect(self._refresh_governed_mode)
+        self._governed_mode_timer.start()
 
         self.send.clicked.connect(self._submit)
         self.input.returnPressed.connect(self._submit)
@@ -1062,9 +1089,24 @@ class MainWindow(QMainWindow):
         self.personality_reset.clicked.connect(self._reset_personality_controls)
 
         self._update_task_controls(None)
+        self._refresh_governed_mode()
         self._refresh_context_status()
         self._refresh_task_timeline_scroll_position()
         self._lyra("Pronta.")
+
+    def _refresh_governed_mode(self) -> None:
+        """Show the setting as it is now. Another window may have changed it."""
+
+        mode = governed_mode()
+        self.governed_mode_toggle.setChecked(mode.is_on)
+        self.governed_mode_status.setText(_GOVERNED_MODE_LABELS[mode])
+
+    def _on_governed_mode_clicked(self, wanted: bool) -> None:
+        try:
+            set_governed_mode(wanted)
+        except OSError:
+            self._lyra("Não consegui gravar o modo governado. Vale o que está escrito no alto.")
+        self._refresh_governed_mode()
 
     @staticmethod
     def _task_timeline_scroll_position_text(
