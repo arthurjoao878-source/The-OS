@@ -1,4 +1,4 @@
-"""Entrypoint that Phoenix starts to open one approved program. A person never runs it.
+"""Entrypoint that Phoenix starts to carry out approved orders. A person never runs it.
 
 Only the package beside this file may be used. An editable installation would otherwise lead to
 another copy of The Hands, whose files are not the ones that the operator pinned in Phoenix.

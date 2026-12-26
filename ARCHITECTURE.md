@@ -2141,5 +2141,10 @@ expiring order at a time, and creates one process from one exact file whose
 SHA-256 it checks while holding the file. It has no policy, no approval, no name
 registry, no `PATH` search and no check by process name.
 
+In version 2 of the Phoenix protocol, an order can also ask one exact window to
+close. The entrypoint reads that window by itself, compares it with the target that
+the person approved, and sends the command of its X once. It does not use the
+`close_window` action or its confirmation, which governed mode keeps refusing.
+
 The legacy local confirmation is unchanged and is not Phoenix approval. See
 `docs/protocols/PHOENIX_GOVERNED_MODE.md` for the contract and its limits.

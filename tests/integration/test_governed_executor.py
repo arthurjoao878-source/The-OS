@@ -59,8 +59,10 @@ def _canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
-def _signed(message: dict[str, object], key: bytes = KEY) -> dict[str, object]:
-    domain = b"phoenix.governed-executor.message.v1\0"
+def _signed(
+    message: dict[str, object], key: bytes = KEY, version: str = "v1"
+) -> dict[str, object]:
+    domain = f"phoenix.governed-executor.message.{version}\0".encode("ascii")
     signature = hmac.new(key, domain + _canonical(message), hashlib.sha256).hexdigest()
     return {"message": message, "signature": signature}
 
@@ -130,7 +132,16 @@ class Child:
     Closing the job ends every process in it. An opened program has to be outside.
     """
 
-    def __init__(self, local_app_data: Path, source: Path = SOURCE, **variables: str) -> None:
+    def __init__(
+        self,
+        local_app_data: Path,
+        source: Path = SOURCE,
+        *,
+        version: str = "v1",
+        prelude: tuple[str, ...] = (),
+        **variables: str,
+    ) -> None:
+        self.version = version
         self.setting = local_app_data / "TheOS" / "settings" / "governed-mode.txt"
         self.setting.parent.mkdir(parents=True, exist_ok=True)
         self.setting.write_bytes(b"on")
@@ -141,7 +152,7 @@ class Child:
             [
                 sys.executable,
                 *("-I", "-B", "-X", f"pycache_prefix={local_app_data / 'none'}"),
-                str(source / "governed_executor.py"),
+                *(*prelude, str(source / "governed_executor.py")),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -176,7 +187,7 @@ class Child:
         if data is None:
             return None
         envelope = json.loads(data)
-        assert envelope == _signed(envelope["message"])
+        assert envelope == _signed(envelope["message"], version=self.version)
         return envelope["message"]
 
     def ask(self, value: object) -> dict[str, object] | None:
@@ -235,8 +246,8 @@ def test_messages_match_the_ones_that_phoenix_writes() -> None:
         + b'","type":"order"},"signature":'
         b'"38a46df8296265a8ec3cd67d40c3f056cc8e3ddfc56260bdae2b8d9cc6196c24"}'
     )
-    assert received is not None and received[1] is not None
-    assert received[1].application.executable == r"C:\Windows\System32\notepad.exe"
+    assert received is not None and received.application is not None
+    assert received.application.executable == r"C:\Windows\System32\notepad.exe"
     created = json.loads(session.created(1, launch.CreatedProcess(42, 7)))
     assert (
         created["signature"] == "e9a0aa1a00426ada6ec83cb87f7cc33341237e8d4fca0aeb6dc0bc2e71b20c14"
@@ -381,7 +392,7 @@ def test_order_that_is_not_understood_or_not_current_is_refused(
 
 
 def test_other_protocol_version_is_answered_and_then_left(child: Child, program: Path) -> None:
-    ready = child.ask(_opening(program, protocol="phoenix.governed-executor.v2"))
+    ready = child.ask(_opening(program, protocol="phoenix.governed-executor.v3"))
     assert ready is not None and ready["protocol"] == PROTOCOL
     assert child.answer() is None
     assert child.end() == 2
@@ -404,7 +415,7 @@ def test_entrypoint_uses_only_the_package_beside_it(tmp_path: Path, program: Pat
     child.end()
 
 
-def test_entrypoint_loads_only_what_a_launch_needs() -> None:
+def test_entrypoint_loads_only_what_an_order_needs() -> None:
     code = (
         "import json, sys; before = set(sys.modules); sys.path.insert(0, sys.argv[1]); "
         "import theos.governed.executor; print(json.dumps(sorted(set(sys.modules) - before)))"
@@ -419,6 +430,7 @@ def test_entrypoint_loads_only_what_a_launch_needs() -> None:
     assert {name for name in loaded if name.startswith("theos")} == {
         "theos",
         "theos.governed",
+        "theos.governed.close",
         "theos.governed.executor",
         "theos.governed.launch",
         "theos.governed.mode",

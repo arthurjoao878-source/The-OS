@@ -259,6 +259,7 @@ _ADAPTERS = {f"integrations/windows/{name}.py" for name in (
 _MAY_CAUSE_EFFECTS = _ADAPTERS | {
     "core/actions/processes.py",  # Reads names of exceptions from psutil.
     "core/applications/registry.py",  # Searches PATH, only for the launch action.
+    "governed/close.py",  # The close request ordered by Phoenix. It writes nothing.
     "governed/launch.py",  # The launch ordered by Phoenix.
     "governed/mode.py",  # Writes the setting.
     "integrations/b4b_s3b5_fixture_supervisor.py",  # Isolated proof, outside the runtime.
