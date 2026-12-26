@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 from typing import BinaryIO
 
+from theos.governed.close import close_window
 from theos.governed.launch import LaunchRefusedError, LaunchUnknownError, launch_program
 from theos.governed.mode import governed_mode, governed_mode_path
 from theos.governed.protocol import (
@@ -15,6 +16,7 @@ from theos.governed.protocol import (
     Refusal,
     Session,
     SessionEndedError,
+    WindowTarget,
     read_message,
     write_message,
 )
@@ -39,26 +41,46 @@ def run(source: BinaryIO, target: BinaryIO) -> int:
     if not session.same_protocol:
         return _INVALID_SESSION
     while (data := read_message(source)) is not None:
-        received = session.receive(data)
-        if received is None:
+        order = session.receive(data)
+        if order is None:
             return 0
-        write_message(target, _carry_out(session, *received))
+        if order.window is None:
+            answer = _launch(session, order)
+        else:
+            answer = _close(session, order, order.window)
+        write_message(target, answer)
     return 0
 
 
-def _carry_out(session: Session, number: int, order: Order | None) -> bytes:
-    if order is None:
-        return session.not_created(number, Refusal.ORDER_REFUSED)
+def _still_ordered(order: Order) -> bool:
+    """Both actions ask this at the last moment, because what they check first takes time."""
+
+    return order.is_current() and governed_mode().is_on
+
+
+def _launch(session: Session, order: Order) -> bytes:
+    if order.application is None:
+        return session.not_created(order.number, Refusal.ORDER_REFUSED)
     try:
         process = launch_program(
             order.application.executable,
             order.application.working_directory,
             order.sha256,
-            # Asked at the last moment, because checking a large file takes time.
-            still_ordered=lambda: order.is_current() and governed_mode().is_on,
+            still_ordered=lambda: _still_ordered(order),
         )
     except LaunchRefusedError as refusal:
-        return session.not_created(number, refusal.reason)
+        return session.not_created(order.number, refusal.reason)
     except LaunchUnknownError:
-        return session.unknown(number)
-    return session.created(number, process)
+        return session.unknown(order.number)
+    return session.created(order.number, process)
+
+
+def _close(session: Session, order: Order, window: WindowTarget) -> bytes:
+    if order.application is None:
+        return session.not_requested(order.number, Refusal.ORDER_REFUSED)
+    refusal = close_window(
+        order.application.executable, window, still_ordered=lambda: _still_ordered(order)
+    )
+    if refusal is not None:
+        return session.not_requested(order.number, refusal)
+    return session.requested(order.number)

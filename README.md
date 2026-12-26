@@ -6,7 +6,7 @@ The Hands is the execution layer of the LYRA / PHOENIX ecosystem. Its purpose is
 
 **Python · C++17 · Win32 · CMake**
 
-> **Development status:** Experimental. Not a production-ready security boundary. PHOENIX can order one kind of action, opening a listed program, and only in governed mode. Native service deployment remains on hold.
+> **Development status:** Experimental. Not a production-ready security boundary. PHOENIX can order two kinds of action, opening a listed program and asking one exact window to close, and only in governed mode. Native service deployment remains on hold.
 
 ## One ecosystem, three distinct responsibilities
 
@@ -41,6 +41,8 @@ The project is designed around allowlisted capabilities rather than unrestricted
 Governed mode leaves every registered action of The Hands to PHOENIX. It is off by default, and a person turns it on in the window. While it is on, The Hands refuses all 62 registered actions, including the read-only ones. It closes the doors of the product and is not a sandbox: the same Windows user can still turn it off or open programs by hand.
 
 [PHOENIX OS 0.40.0](https://github.com/arthurjoao878-source/Phoenix-OS/releases/tag/v0.40.0) can then start `src/governed_executor.py` and order it to open one program from a fixed list, after a person approves that launch. The executor checks the program file, opens only that program and reports what happened. It needs Windows, Python 3.14 and only the standard library.
+
+PHOENIX OS 0.41.0 can also order it to ask one exact window of a listed program to close, after a person approves that window. The request works like a click on the X. The Hands ends no process and answers no question of the program.
 
 See the [governed mode guide](docs/protocols/PHOENIX_GOVERNED_MODE.md), in Portuguese, for the setup and the limits.
 
